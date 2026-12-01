@@ -681,8 +681,9 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
   int _historyOffset = 0;
+  int _slideDirection = 0;
 
-  static const int _batchSize = 10;
+  static const int _batchSize = 9;
 
   List<Map<String, dynamic>> _sliceHistory(
     List<Map<String, dynamic>> source,
@@ -724,6 +725,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
     if (widget.exercise != oldWidget.exercise ||
         widget.userId != oldWidget.userId) {
       _historyOffset = 0;
+      _slideDirection = 0;
       _touchedSpot = null;
       _loadHistory();
     }
@@ -1021,6 +1023,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                               const step = _batchSize;
                               final nextOffset = (clampedOffset + step).clamp(0, maxOffset);
                               setState(() {
+                                _slideDirection = nextOffset > clampedOffset ? -1 : 1;
                                 _historyOffset = nextOffset;
                                 _touchedSpot = null;
                                 _history = _sliceHistory(_allHistory, nextOffset);
@@ -1042,6 +1045,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                               const step = _batchSize;
                               final nextOffset = (clampedOffset - step).clamp(0, maxOffset);
                               setState(() {
+                                _slideDirection = nextOffset > clampedOffset ? -1 : 1;
                                 _historyOffset = nextOffset;
                                 _touchedSpot = null;
                                 _history = _sliceHistory(_allHistory, nextOffset);
@@ -1119,7 +1123,34 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   clipBehavior: Clip.none,
                                   children: [
                                   SizedBox.expand(
-                                    child: LineChart(
+                                    child: AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 240),
+                                      switchInCurve: Curves.easeOutCubic,
+                                      switchOutCurve: Curves.easeInCubic,
+                                      transitionBuilder: (child, animation) {
+                                        final isIncoming = child.key == ValueKey(_historyOffset);
+                                        final beginOffset = _slideDirection == 0
+                                            ? Offset.zero
+                                            : Offset(
+                                                isIncoming
+                                                    ? (_slideDirection < 0 ? -0.08 : 0.08)
+                                                    : (_slideDirection < 0 ? 0.08 : -0.08),
+                                                0,
+                                              );
+                                        return FadeTransition(
+                                          opacity: animation,
+                                          child: SlideTransition(
+                                            position: Tween<Offset>(
+                                              begin: beginOffset,
+                                              end: Offset.zero,
+                                            ).animate(animation),
+                                            child: child,
+                                          ),
+                                        );
+                                      },
+                                      child: KeyedSubtree(
+                                        key: ValueKey(_historyOffset),
+                                        child: LineChart(
                                       LineChartData(
                                         gridData: FlGridData(
                                           show: true,
@@ -1374,6 +1405,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                               ),
                             ),
                           ),
+                                      ),
+                                    ),
                           if (_touchedSpot != null &&
                               tooltipLeft != null &&
                               tooltipTop != null)
