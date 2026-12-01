@@ -681,7 +681,6 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
   int _historyOffset = 0;
-  int _slideDirection = 0;
 
   static const int _batchSize = 7;
 
@@ -725,7 +724,6 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
     if (widget.exercise != oldWidget.exercise ||
         widget.userId != oldWidget.userId) {
       _historyOffset = 0;
-      _slideDirection = 0;
       _touchedSpot = null;
       _loadHistory();
     }
@@ -1020,10 +1018,9 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                     GestureDetector(
                       onTap: canGoOlder
                           ? () {
-                              const step = _batchSize;
+                              const step = 1;
                               final nextOffset = (clampedOffset + step).clamp(0, maxOffset);
                               setState(() {
-                                _slideDirection = nextOffset > clampedOffset ? -1 : 1;
                                 _historyOffset = nextOffset;
                                 _touchedSpot = null;
                                 _history = _sliceHistory(_allHistory, nextOffset);
@@ -1042,10 +1039,9 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                     GestureDetector(
                       onTap: canGoNewer
                           ? () {
-                              const step = _batchSize;
+                              const step = 1;
                               final nextOffset = (clampedOffset - step).clamp(0, maxOffset);
                               setState(() {
-                                _slideDirection = nextOffset > clampedOffset ? -1 : 1;
                                 _historyOffset = nextOffset;
                                 _touchedSpot = null;
                                 _history = _sliceHistory(_allHistory, nextOffset);
@@ -1102,8 +1098,13 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                 final chartHeight = constraints.maxHeight - 41; // Subtract bottomTitles reservedSize
 
                                 // Calculate xPercent based on the fixed view range (minX to maxX)
-                                final xPercent =
-                                    (spot.x - minX) / (maxX - minX);
+                                final double targetMinX = _allHistory.length >= _batchSize
+                                    ? (_allHistory.length - _batchSize - clampedOffset).toDouble()
+                                    : minX;
+                                final double targetMaxX = _allHistory.length >= _batchSize
+                                    ? targetMinX + (_batchSize - 1)
+                                    : maxX;
+                                final xPercent = (spot.x - targetMinX) / (targetMaxX - targetMinX);
 
                                 final yPercent = spot.y / chartMaxY;
 
@@ -1123,13 +1124,13 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   clipBehavior: Clip.none,
                                   children: [
                                   SizedBox.expand(
-                                    child: Row(
+                                    child: Stack(
                                       children: [
-                                        SizedBox(
-                                          width: reservedWidth,
+                                        IgnorePointer(
                                           child: LineChart(
                                             LineChartData(
-                                              gridData: const FlGridData(show: false),
+                                                  clipData: const FlClipData.all(),
+                                                  gridData: const FlGridData(show: false),
                                               borderData: FlBorderData(show: false),
                                               minX: 0,
                                               maxX: 1,
@@ -1155,38 +1156,29 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                             ),
                                           ),
                                         ),
-                                        Expanded(
+                                        Positioned.fill(
+                                          left: reservedWidth,
                                           child: ClipRect(
-                                            child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 260),
-                                      switchInCurve: Curves.easeOutCubic,
-                                      switchOutCurve: Curves.easeInCubic,
-                                      transitionBuilder: (child, animation) {
-                                        final isIncoming = child.key == ValueKey(_historyOffset);
-                                        final beginOffset = _slideDirection == 0
-                                            ? Offset.zero
-                                            : Offset(
-                                                isIncoming
-                                                    ? (_slideDirection < 0 ? -0.28 : 0.28)
-                                                    : (_slideDirection < 0 ? 0.28 : -0.28),
-                                                0,
-                                              );
-                                        return FadeTransition(
-                                          opacity: animation,
-                                          child: SlideTransition(
-                                            position: Tween<Offset>(
-                                              begin: beginOffset,
-                                              end: Offset.zero,
-                                            ).animate(animation),
-                                            child: child,
-                                          ),
-                                        );
-                                      },
-                                      child: KeyedSubtree(
-                                        key: ValueKey(_historyOffset),
-                                        child: LineChart(
+                                            child: TweenAnimationBuilder<double>(
+                                              tween: Tween<double>(
+                                                begin: _allHistory.length >= _batchSize
+                                                    ? (_allHistory.length - _batchSize - clampedOffset).toDouble()
+                                                    : minX,
+                                                end: _allHistory.length >= _batchSize
+                                                    ? (_allHistory.length - _batchSize - clampedOffset).toDouble()
+                                                    : minX,
+                                              ),
+                                              duration: const Duration(milliseconds: 220),
+                                              curve: Curves.easeOutCubic,
+                                              builder: (context, animatedMinX, _) {
+                                                final double effMinX = _allHistory.length >= _batchSize ? animatedMinX : minX;
+                                                final double effMaxX = _allHistory.length >= _batchSize ? animatedMinX + (_batchSize - 1) : maxX;
+                                                final int effOffset = _allHistory.length >= _batchSize ? 0 : xOffset;
+                                                final List<Map<String, dynamic>> sourceHistory = _allHistory.length >= _batchSize ? _allHistory : _history;
+                                                return LineChart(
                                       LineChartData(
-                                        gridData: FlGridData(
+                                                  clipData: const FlClipData.all(),
+                                                  gridData: FlGridData(
                                           show: true,
                                           drawVerticalLine: false,
                                           horizontalInterval: interval,
@@ -1216,22 +1208,10 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       interval: 1,
                                       getTitlesWidget: (value, meta) {
                                         // Strictly enforce integer labels
-                                        if (value % 1 != 0) return const SizedBox.shrink(); final int dataCount = _history.length;
-                                        final int offset = xOffset;
-                                        final index = (value - offset).toInt();
-                                        
-                                        if (index >= 0 && index < _history.length) {
-                                          if (dataCount > 7) {
-                                            final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(0.0, double.infinity);
-                                            final int maxVisibleTicks = plotWidth > 0 ? (plotWidth / 38).floor().clamp(2, 100) : 10;
-                                            final int tickStep = dataCount > maxVisibleTicks ? (dataCount / maxVisibleTicks).ceil() : 1;
-                                            if (tickStep > 1 && (dataCount - 1 - index) % tickStep != 0) {
-                                              return const SizedBox.shrink();
-                                            }
-                                          }
-                                          final date =
-                                              _history[index]['date']
-                                                  as DateTime;
+                                        if (value % 1 != 0) return const SizedBox.shrink(); final int offset = effOffset;
+                                          final index = (value - offset).round();
+                                          if (index >= 0 && index < sourceHistory.length) {
+                                            final date = sourceHistory[index]['date'] as DateTime;
                                           return Column(
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
@@ -1281,23 +1261,23 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                     right: BorderSide.none,
                                   ),
                                 ),
-                                minX: minX,
-                                maxX: maxX,
+                                minX: effMinX,
+                                maxX: effMaxX,
                                 minY: 0, // Chart starts at 0
                                 maxY: chartMaxY, // Chart ends at range
                                 lineBarsData: [
                                   LineChartBarData(
                                     showingIndicators: () {
                                       if (_touchedSpot == null) return <int>[];
-                                      final int offset = xOffset;
+                                      final int offset = effOffset;
                                       final index = (_touchedSpot!.x - offset).round();
-                                      if (index >= 0 && index < _history.length) {
+                                      if (index >= 0 && index < sourceHistory.length) {
                                         return [index];
                                       }
                                       return <int>[];
                                     }(),
-                                    spots: _history.asMap().entries.map((e) {
-                                      final int offset = xOffset;
+                                    spots: sourceHistory.asMap().entries.map((e) {
+                                      final int offset = effOffset;
                                       return FlSpot(
                                         e.key.toDouble() + offset,
                                         ((e.value['value'] as double) * conversion) - realMinY,
@@ -1419,12 +1399,12 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   ),
                                 ),
                               ),
-                            ),
-                          ),
-                                      ),
-                                    ),
-                                          ),
-                                      ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                                     ),
                                   ),
                           if (_touchedSpot != null &&
@@ -1441,10 +1421,11 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   child: _TooltipWithArrow(
                                     backgroundColor: GliftColors.navyDeep,
                                     label: () {
-                                      final int offset = xOffset;
+                                      final List<Map<String, dynamic>> sourceHistory = _allHistory.length >= _batchSize ? _allHistory : _history;
+                                      final int offset = _allHistory.length >= _batchSize ? 0 : xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
-                                      if (index >= 0 && index < _history.length) {
-                                        return '${_formatWeight((_history[index]['value'] as double) * conversion)} $unitLabel';
+                                      if (index >= 0 && index < sourceHistory.length) {
+                                        return '${_formatWeight((sourceHistory[index]['value'] as double) * conversion)} $unitLabel';
                                       }
                                       return '';
                                     }(),
