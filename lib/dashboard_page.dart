@@ -1123,8 +1123,42 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   clipBehavior: Clip.none,
                                   children: [
                                   SizedBox.expand(
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 240),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: reservedWidth,
+                                          child: LineChart(
+                                            LineChartData(
+                                              gridData: const FlGridData(show: false),
+                                              borderData: FlBorderData(show: false),
+                                              minX: 0,
+                                              maxX: 1,
+                                              minY: 0,
+                                              maxY: chartMaxY,
+                                              lineBarsData: const [],
+                                              lineTouchData: const LineTouchData(enabled: false),
+                                              titlesData: FlTitlesData(
+                                                show: true,
+                                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                                bottomTitles: AxisTitles(
+                                                  sideTitles: SideTitles(
+                                                    showTitles: true,
+                                                    reservedSize: 41,
+                                                    getTitlesWidget: (_, _) => const SizedBox.shrink(),
+                                                  ),
+                                                ),
+                                                leftTitles: const AxisTitles(
+                                    sideTitles: SideTitles(showTitles: false),
+                                  ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: ClipRect(
+                                            child: AnimatedSwitcher(
+                                      duration: const Duration(milliseconds: 260),
                                       switchInCurve: Curves.easeOutCubic,
                                       switchOutCurve: Curves.easeInCubic,
                                       transitionBuilder: (child, animation) {
@@ -1133,8 +1167,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                             ? Offset.zero
                                             : Offset(
                                                 isIncoming
-                                                    ? (_slideDirection < 0 ? -0.08 : 0.08)
-                                                    : (_slideDirection < 0 ? 0.08 : -0.08),
+                                                    ? (_slideDirection < 0 ? -0.28 : 0.28)
+                                                    : (_slideDirection < 0 ? 0.28 : -0.28),
                                                 0,
                                               );
                                         return FadeTransition(
@@ -1228,28 +1262,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       },
                                     ),
                                   ),
-                                  leftTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: reservedWidth,
-                                      interval: interval,
-                                      getTitlesWidget: (value, meta) {
-                                        final realValue = value + realMinY;
-                                        final displayValue = realValue.round();
-                                        return Container(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            '$displayValue $unitLabel',
-                                            style: GoogleFonts.quicksand(
-                                              color: GliftColors.brandStrong,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                            textAlign: TextAlign.left,
-                                          ),
-                                        );
-                                      },
-                                    ),
+                                  leftTitles: const AxisTitles(
+                                    sideTitles: SideTitles(showTitles: false),
                                   ),
                                 ),
                                 borderData: FlBorderData(
@@ -1409,6 +1423,10 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                           ),
                                       ),
                                     ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
                           if (_touchedSpot != null &&
                               tooltipLeft != null &&
                               tooltipTop != null)
