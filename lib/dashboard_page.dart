@@ -1126,58 +1126,80 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   SizedBox.expand(
                                     child: Stack(
                                       children: [
-                                        IgnorePointer(
-                                          child: LineChart(
-                                            LineChartData(
-                                                  clipData: const FlClipData.all(),
-                                                  gridData: const FlGridData(show: false),
-                                              borderData: FlBorderData(show: false),
-                                              minX: 0,
-                                              maxX: 1,
-                                              minY: 0,
-                                              maxY: chartMaxY,
-                                              lineBarsData: const [],
-                                              lineTouchData: const LineTouchData(enabled: false),
-                                              titlesData: FlTitlesData(
-                                                show: true,
-                                                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                                                bottomTitles: AxisTitles(
-                                                  sideTitles: SideTitles(
-                                                    showTitles: true,
-                                                    reservedSize: 41,
-                                                    getTitlesWidget: (_, _) => const SizedBox.shrink(),
+                                        // Fixed Y-axis labels aligned to the 5 horizontal grid lines
+                                        Positioned(
+                                          left: 0,
+                                          top: 0,
+                                          width: reservedWidth,
+                                          height: constraints.maxHeight - 41,
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: List.generate(desiredGridLines, (i) {
+                                              final double gridValue = realMinY + (desiredGridLines - 1 - i) * interval;
+                                              final int displayValue = gridValue.round();
+                                              final double plotHeight = constraints.maxHeight - 41;
+                                              final double yPos = (i / (desiredGridLines - 1)) * plotHeight;
+                                              return Positioned(
+                                                left: 0,
+                                                top: yPos - 8,
+                                                child: Text(
+                                                  '$displayValue $unitLabel',
+                                                  style: GoogleFonts.quicksand(
+                                                    color: GliftColors.brandStrong,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
                                                   ),
+                                                  textAlign: TextAlign.left,
                                                 ),
-                                                leftTitles: const AxisTitles(
-                                    sideTitles: SideTitles(showTitles: false),
-                                  ),
-                                              ),
-                                            ),
+                                              );
+                                            }),
                                           ),
                                         ),
                                         Positioned.fill(
                                           left: reservedWidth,
                                           child: ClipRect(
-                                            child: TweenAnimationBuilder<double>(
-                                              tween: Tween<double>(
-                                                begin: _allHistory.length >= _batchSize
-                                                    ? (_allHistory.length - _batchSize - clampedOffset).toDouble()
-                                                    : minX,
-                                                end: _allHistory.length >= _batchSize
-                                                    ? (_allHistory.length - _batchSize - clampedOffset).toDouble()
-                                                    : minX,
-                                              ),
-                                              duration: const Duration(milliseconds: 220),
-                                              curve: Curves.easeOutCubic,
-                                              builder: (context, animatedMinX, _) {
-                                                final double effMinX = _allHistory.length >= _batchSize ? animatedMinX : minX;
-                                                final double effMaxX = _allHistory.length >= _batchSize ? animatedMinX + (_batchSize - 1) : maxX;
-                                                final int effOffset = _allHistory.length >= _batchSize ? 0 : xOffset;
-                                                final List<Map<String, dynamic>> sourceHistory = _allHistory.length >= _batchSize ? _allHistory : _history;
-                                                return LineChart(
+                                            child: Builder(
+                                              builder: (context) {
+                                                final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(1.0, double.infinity);
+                                                final bool useFullTimeline = _allHistory.length >= _batchSize;
+                                                final double slotWidth = plotWidth / (_batchSize - 1);
+                                                final int targetStartIndex = useFullTimeline
+                                                    ? (_allHistory.length - _batchSize - clampedOffset)
+                                                    : 0;
+                                                final double targetTranslateX = useFullTimeline ? -(targetStartIndex * slotWidth) : 0.0;
+                                                final List<Map<String, dynamic>> sourceHistory = useFullTimeline ? _allHistory : _history;
+                                                final int effOffset = useFullTimeline ? 0 : xOffset;
+                                                final double effMinX = 0.0;
+                                                final double effMaxX = useFullTimeline
+                                                    ? (sourceHistory.length - 1).toDouble()
+                                                    : maxX;
+                                                final double fullChartWidth = useFullTimeline
+                                                    ? (sourceHistory.length - 1) * slotWidth
+                                                    : plotWidth;
+
+                                                return TweenAnimationBuilder<double>(
+                                                  tween: Tween<double>(
+                                                    begin: targetTranslateX,
+                                                    end: targetTranslateX,
+                                                  ),
+                                                  duration: const Duration(milliseconds: 220),
+                                                  curve: Curves.easeOutCubic,
+                                                  builder: (context, animatedTranslateX, child) {
+                                                    return Transform.translate(
+                                                      offset: Offset(animatedTranslateX, 0),
+                                                      child: child,
+                                                    );
+                                                  },
+                                                  child: OverflowBox(
+                                                    alignment: Alignment.topLeft,
+                                                    minWidth: fullChartWidth,
+                                                    maxWidth: fullChartWidth,
+                                                    child: SizedBox(
+                                                      width: fullChartWidth,
+                                                      height: constraints.maxHeight,
+                                                      child: LineChart(
                                       LineChartData(
-                                                  clipData: const FlClipData.all(),
+                                                  clipData: const FlClipData.none(),
                                                   gridData: FlGridData(
                                           show: true,
                                           drawVerticalLine: false,
@@ -1399,8 +1421,11 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   ),
                                 ),
                               ),
-                            );
-                          },
+                            ),
+                          ),
+                        ),
+                      );
+                      },
                         ),
                       ),
                     ),
