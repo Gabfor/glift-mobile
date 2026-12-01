@@ -48,8 +48,12 @@ class DashboardPreferences {
     );
   }
   
-  ExerciseDisplaySetting getSettingsFor(String exerciseId) {
-    return exerciseSettings[exerciseId] ?? ExerciseDisplaySetting.defaultValue();
+  ExerciseDisplaySetting getSettingsFor(
+    String exerciseId, {
+    String defaultSessionCount = '10',
+  }) {
+    return exerciseSettings[exerciseId] ??
+        ExerciseDisplaySetting.defaultValue(sessionCount: defaultSessionCount);
   }
 
   DashboardPreferences copyWith({
@@ -101,10 +105,17 @@ class ExerciseDisplaySetting {
     this.goal,
   });
 
-  factory ExerciseDisplaySetting.defaultValue() {
+  static String normalizeSessionCount(dynamic raw) {
+    final val = raw?.toString();
+    if (val == '0' || val == 'all') return 'all';
+    if (val == '5' || val == '10' || val == '20' || val == '30') return val!;
+    return '10';
+  }
+
+  factory ExerciseDisplaySetting.defaultValue({String sessionCount = '10'}) {
     return ExerciseDisplaySetting(
       curveType: 'poids-maximum',
-      sessionCount: '15',
+      sessionCount: normalizeSessionCount(sessionCount),
       recordCurveType: 'poids-maximum',
     );
   }
@@ -113,7 +124,7 @@ class ExerciseDisplaySetting {
     final curve = json['curveType'] ?? 'poids-maximum';
     return ExerciseDisplaySetting(
       curveType: curve,
-      sessionCount: json['sessionCount'] ?? '15',
+      sessionCount: normalizeSessionCount(json['sessionCount']),
       recordCurveType: json['recordCurveType'] ?? curve,
       goal: json['goal'],
     );

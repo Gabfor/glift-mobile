@@ -61,6 +61,7 @@ class DashboardPageState extends State<DashboardPage> {
   String? _selectedProgramId;
   
   DashboardPreferences _preferences = DashboardPreferences(); // Initialize with defaults
+  String _defaultSessionCount = '10';
 
   List<Map<String, dynamic>> _trainings = [];
   int _selectedTrainingIndex = 0;
@@ -145,7 +146,7 @@ class DashboardPageState extends State<DashboardPage> {
 
       
       // Fetch preferences in parallel or after programs
-      _preferences = await _repository.getDashboardPreferences(userId);
+      final prefsResults = await Future.wait([_repository.getDashboardPreferences(userId), _repository.getDefaultSessionCount(userId)]); _preferences = prefsResults[0] as DashboardPreferences; _defaultSessionCount = prefsResults[1] as String;
       if (!mounted) return;
 
       final selectedProgramIndex =
@@ -548,11 +549,11 @@ class DashboardPageState extends State<DashboardPage> {
 
                     return RepaintBoundary(
                       child: _ExerciseChartCard(
-                        key: ValueKey('${exercise.id}_${_preferences.getSettingsFor(exercise.id).curveType}'),
+                        key: ValueKey('${exercise.id}_${_preferences.getSettingsFor(exercise.id, defaultSessionCount: _defaultSessionCount).curveType}'),
                         exercise: exercise,
                         repository: _repository,
                         userId: widget.supabase.auth.currentUser!.id,
-                        settings: _preferences.getSettingsFor(exercise.id),
+                        settings: _preferences.getSettingsFor(exercise.id, defaultSessionCount: _defaultSessionCount),
                         onSettingsChanged: (newSetting) => _onExerciseSettingsChanged(exercise.id, newSetting),
                         activeTooltipExerciseId: _activeTooltipExerciseId,
                       ),
@@ -677,7 +678,30 @@ class _ExerciseChartCard extends StatefulWidget {
 }
 
 class _ExerciseChartCardState extends State<_ExerciseChartCard> {
+  List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
+  int _historyOffset = 0;
+
+  int? _parseSessionLimit(String sessionCount) {
+    if (sessionCount == 'all') return null;
+    final parsed = int.tryParse(sessionCount);
+    return (parsed != null && parsed > 0) ? parsed : 10;
+  }
+
+  List<Map<String, dynamic>> _sliceHistory(
+    List<Map<String, dynamic>> source,
+    String sessionCount,
+    int offset,
+  ) {
+    final limit = _parseSessionLimit(sessionCount);
+    if (limit == null) return source;
+    final total = source.length;
+    final maxOffset = (total - limit).clamp(0, total);
+    final clampedOffset = offset.clamp(0, maxOffset);
+    final end = total - clampedOffset;
+    final start = (end - limit).clamp(0, total);
+    return source.sublist(start, end);
+  }
   bool _isLoading = true;
   LineBarSpot? _touchedSpot;
 
@@ -706,7 +730,15 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
     }
     if (widget.exercise != oldWidget.exercise ||
         widget.userId != oldWidget.userId) {
+      _historyOffset = 0;
+      _touchedSpot = null;
       _loadHistory();
+    } else if (widget.settings.sessionCount != oldWidget.settings.sessionCount) {
+      setState(() {
+        _historyOffset = 0;
+        _touchedSpot = null;
+        _history = _sliceHistory(_allHistory, widget.settings.sessionCount, 0);
+      });
     }
   }
 
@@ -845,13 +877,11 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
         (a, b) => (a['date'] as DateTime).compareTo(b['date'] as DateTime),
       );
 
-      // For the chart display, we strictly take the last 7 sessions
-      final chartHistory = allProcessedHistory.length > 7 
-          ? allProcessedHistory.sublist(allProcessedHistory.length - 7)
-          : allProcessedHistory;
+      final chartHistory = _sliceHistory(allProcessedHistory, widget.settings.sessionCount, _historyOffset);
 
       if (mounted) {
         setState(() {
+          _allHistory = allProcessedHistory;
           _history = chartHistory;
           _isLoading = false;
         });
@@ -873,6 +903,13 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
 
         double minX = 0;
         double maxX = 6;
+        int xOffset = 0;
+        final int? sessionLimit = _parseSessionLimit(widget.settings.sessionCount);
+        final int maxOffset = sessionLimit == null ? 0 : (_allHistory.length - sessionLimit).clamp(0, _allHistory.length);
+        final int clampedOffset = _historyOffset.clamp(0, maxOffset);
+        final bool canGoOlder = sessionLimit != null && clampedOffset < maxOffset;
+        final bool canGoNewer = sessionLimit != null && clampedOffset > 0;
+        final bool showArrows = canGoOlder || canGoNewer || sessionLimit == null;
 
         double realMinY = 0;
         double interval = 25;
@@ -928,9 +965,14 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
             chartMaxY = interval * (desiredGridLines - 1);
           }
 
-          // Align data to the center of a fixed 7-point window (range of 0 to 6)
+          final int windowSize = (sessionLimit != null && sessionLimit <= 10)
+              ? sessionLimit
+              : (_history.length > 1 ? _history.length : 2);
+          xOffset = (sessionLimit != null && sessionLimit <= 10)
+              ? (windowSize - _history.length) ~/ 2
+              : 0;
           minX = 0;
-          maxX = 6;
+          maxX = (windowSize - 1).toDouble();
         }
 
         // Dynamic width calculation
@@ -986,6 +1028,100 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                         color: GliftColors.brandStrong,
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (showArrows) ...[
+                    GestureDetector(
+                      onTap: canGoOlder
+                          ? () {
+                              final step = sessionLimit;
+                              final nextOffset = (clampedOffset + step).clamp(0, maxOffset);
+                              setState(() {
+                                _historyOffset = nextOffset;
+                                _touchedSpot = null;
+                                _history = _sliceHistory(_allHistory, widget.settings.sessionCount, nextOffset);
+                              });
+                            }
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.chevron_left_rounded,
+                          size: 20,
+                          color: canGoOlder ? GliftColors.brandStrong : GliftColors.borderSoft,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: canGoNewer
+                          ? () {
+                              final step = sessionLimit;
+                              final nextOffset = (clampedOffset - step).clamp(0, maxOffset);
+                              setState(() {
+                                _historyOffset = nextOffset;
+                                _touchedSpot = null;
+                                _history = _sliceHistory(_allHistory, widget.settings.sessionCount, nextOffset);
+                              });
+                            }
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                          color: canGoNewer ? GliftColors.brandStrong : GliftColors.borderSoft,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  PopupMenuButton<String>(
+                    initialValue: widget.settings.sessionCount,
+                    onSelected: (value) {
+                      widget.onSettingsChanged(
+                        widget.settings.copyWith(sessionCount: value),
+                      );
+                    },
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: GliftColors.borderSoft),
+                    ),
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: '5', child: Text('5 dernières séances')),
+                      PopupMenuItem(value: '10', child: Text('10 dernières séances')),
+                      PopupMenuItem(value: '20', child: Text('20 dernières séances')),
+                      PopupMenuItem(value: '30', child: Text('30 dernières séances')),
+                      PopupMenuItem(value: 'all', child: Text('Toutes les séances')),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: GliftColors.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.settings.sessionCount == 'all'
+                                ? 'Tout'
+                                : widget.settings.sessionCount,
+                            style: GoogleFonts.quicksand(
+                              color: GliftColors.brandStrong,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 16,
+                            color: GliftColors.brandStrong,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1082,14 +1218,20 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       interval: 1,
                                       getTitlesWidget: (value, meta) {
                                         // Strictly enforce integer labels
-                                        if (value % 1 != 0) return const SizedBox.shrink();
-
-                                        final int dataCount = _history.length;
-                                        final int offset = (7 - dataCount) ~/ 2;
+                                        if (value % 1 != 0) return const SizedBox.shrink(); final int dataCount = _history.length;
+                                        final int offset = xOffset;
                                         final index = (value - offset).toInt();
                                         
-                                        if (index >= 0 &&
-                                            index < _history.length) {
+                                        if (index >= 0 && index < _history.length) {
+                                          final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(0.0, double.infinity);
+                                          final int maxVisibleTicks = plotWidth > 0 ? (plotWidth / 38).floor().clamp(2, 100) : 10;
+                                          final int tickStep = dataCount > maxVisibleTicks ? (dataCount / maxVisibleTicks).ceil() : 1;
+                                          if (tickStep > 1 && index != 0 && index != dataCount - 1) {
+                                            final int minDistanceFromLast = (tickStep / 2).ceil();
+                                            if (index % tickStep != 0 || (dataCount - 1 - index) < minDistanceFromLast) {
+                                              return const SizedBox.shrink();
+                                            }
+                                          }
                                           final date =
                                               _history[index]['date']
                                                   as DateTime;
@@ -1170,8 +1312,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   LineChartBarData(
                                     showingIndicators: () {
                                       if (_touchedSpot == null) return <int>[];
-                                      final int dataCount = _history.length;
-                                      final int offset = (7 - dataCount) ~/ 2;
+                                      final int offset = xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
                                       if (index >= 0 && index < _history.length) {
                                         return [index];
@@ -1179,8 +1320,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       return <int>[];
                                     }(),
                                     spots: _history.asMap().entries.map((e) {
-                                      final int dataCount = _history.length;
-                                      final int offset = (7 - dataCount) ~/ 2;
+                                      final int offset = xOffset;
                                       return FlSpot(
                                         e.key.toDouble() + offset,
                                         ((e.value['value'] as double) * conversion) - realMinY,
@@ -1194,7 +1334,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                     barWidth: 2,
                                     isStrokeCapRound: true,
                                     dotData: FlDotData(
-                                      show: true,
+                                      show: _history.length <= 20,
                                       getDotPainter:
                                           (spot, percent, barData, index) {
                                             return FlDotCirclePainter(
@@ -1318,8 +1458,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   child: _TooltipWithArrow(
                                     backgroundColor: GliftColors.navyDeep,
                                     label: () {
-                                      final int dataCount = _history.length;
-                                      final int offset = (7 - dataCount) ~/ 2;
+                                      final int offset = xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
                                       if (index >= 0 && index < _history.length) {
                                         return '${_formatWeight((_history[index]['value'] as double) * conversion)} $unitLabel';

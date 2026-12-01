@@ -137,8 +137,7 @@ class DashboardRepository {
 
   Future<List<Map<String, dynamic>>> getExerciseHistory(String trainingRowId, String userId, {int? limit}) async {
     try {
-      final effectiveLimit = limit ?? 7;
-      final response = await _supabase
+      var query = _supabase
           .from('training_sessions')
           .select('''
             id,
@@ -155,8 +154,11 @@ class DashboardRepository {
           ''')
           .eq('user_id', userId)
           .eq('exercises.training_row_id', trainingRowId)
-          .order('performed_at', ascending: false)
-          .limit(effectiveLimit);
+          .order('performed_at', ascending: false);
+
+      final response = limit != null && limit > 0
+          ? await query.limit(limit)
+          : await query;
 
       final List<dynamic> data = response as List<dynamic>;
       return data.map((sessionJson) {
@@ -178,6 +180,26 @@ class DashboardRepository {
     }
   }
 
+
+  Future<String> getDefaultSessionCount(String userId) async {
+    try {
+      final response = await _supabase
+          .from('preferences')
+          .select('default_session_count')
+          .eq('id', userId)
+          .maybeSingle();
+
+      final raw = response?['default_session_count'];
+      if (raw == 0) return 'all';
+      if (raw is int && const [5, 10, 20, 30].contains(raw)) {
+        return raw.toString();
+      }
+      return '10';
+    } catch (e) {
+      debugPrint('Error fetching default session count: $e');
+      return '10';
+    }
+  }
 
   Future<DashboardPreferences> getDashboardPreferences(String userId) async {
     try {
