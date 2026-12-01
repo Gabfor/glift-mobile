@@ -181,26 +181,6 @@ class DashboardRepository {
   }
 
 
-  Future<String> getDefaultSessionCount(String userId) async {
-    try {
-      final response = await _supabase
-          .from('preferences')
-          .select('default_session_count')
-          .eq('id', userId)
-          .maybeSingle();
-
-      final raw = response?['default_session_count'];
-      if (raw == 0) return 'all';
-      if (raw is int && const [5, 10, 20, 30].contains(raw)) {
-        return raw.toString();
-      }
-      return '10';
-    } catch (e) {
-      debugPrint('Error fetching default session count: $e');
-      return '10';
-    }
-  }
-
   Future<DashboardPreferences> getDashboardPreferences(String userId) async {
     try {
       final response = await _supabase
