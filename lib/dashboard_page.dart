@@ -683,7 +683,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   int _historyOffset = 0;
   int _slideDirection = 0;
 
-  static const int _batchSize = 9;
+  static const int _batchSize = 7;
 
   List<Map<String, dynamic>> _sliceHistory(
     List<Map<String, dynamic>> source,
@@ -1123,34 +1123,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                   clipBehavior: Clip.none,
                                   children: [
                                   SizedBox.expand(
-                                    child: AnimatedSwitcher(
-                                      duration: const Duration(milliseconds: 240),
-                                      switchInCurve: Curves.easeOutCubic,
-                                      switchOutCurve: Curves.easeInCubic,
-                                      transitionBuilder: (child, animation) {
-                                        final isIncoming = child.key == ValueKey(_historyOffset);
-                                        final beginOffset = _slideDirection == 0
-                                            ? Offset.zero
-                                            : Offset(
-                                                isIncoming
-                                                    ? (_slideDirection < 0 ? -0.08 : 0.08)
-                                                    : (_slideDirection < 0 ? 0.08 : -0.08),
-                                                0,
-                                              );
-                                        return FadeTransition(
-                                          opacity: animation,
-                                          child: SlideTransition(
-                                            position: Tween<Offset>(
-                                              begin: beginOffset,
-                                              end: Offset.zero,
-                                            ).animate(animation),
-                                            child: child,
-                                          ),
-                                        );
-                                      },
-                                      child: KeyedSubtree(
-                                        key: ValueKey(_historyOffset),
-                                        child: LineChart(
+                                    child: LineChart(
                                       LineChartData(
                                         gridData: FlGridData(
                                           show: true,
@@ -1162,10 +1135,67 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                               strokeWidth: 1,
                                             );
                                           },
-                                          checkToShowHorizontalLine: (value) {
-                                            return true;
-                                          },
+                                          checkToShowHorizontalLine: (value) => true,
                                         ),
+                                        titlesData: FlTitlesData(
+                                          show: true,
+                                          rightTitles: const AxisTitles(
+                                            sideTitles: SideTitles(showTitles: false),
+                                          ),
+                                          topTitles: const AxisTitles(
+                                            sideTitles: SideTitles(showTitles: false),
+                                          ),
+                                          bottomTitles: AxisTitles(
+                                            sideTitles: SideTitles(
+                                              showTitles: true,
+                                              reservedSize: 41,
+                                              interval: 1,
+                                              getTitlesWidget: (_, _) => const SizedBox.shrink(),
+                                            ),
+                                          ),
+                                          leftTitles: const AxisTitles(
+                                    sideTitles: SideTitles(showTitles: false),
+                                  ),
+                                ),
+                                borderData: FlBorderData(show: false),
+                                        minX: minX,
+                                        maxX: maxX,
+                                        minY: 0,
+                                        maxY: chartMaxY,
+                                        lineBarsData: const [],
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned.fill(
+                                    left: reservedWidth,
+                                    child: ClipRect(
+                                      child: AnimatedSwitcher(
+                                        duration: const Duration(milliseconds: 280),
+                                        switchInCurve: Curves.easeOutCubic,
+                                        switchOutCurve: Curves.easeInCubic,
+                                        transitionBuilder: (child, animation) {
+                                          final isIncoming = child.key == ValueKey(_historyOffset);
+                                          final beginOffset = _slideDirection == 0
+                                              ? Offset.zero
+                                              : Offset(
+                                                  isIncoming
+                                                      ? (_slideDirection < 0 ? -1.0 : 1.0)
+                                                      : (_slideDirection < 0 ? 1.0 : -1.0),
+                                                  0,
+                                                );
+                                          return SlideTransition(
+                                            position: Tween<Offset>(
+                                              begin: beginOffset,
+                                              end: Offset.zero,
+                                            ).animate(animation),
+                                            child: child,
+                                          );
+                                        },
+                                        child: KeyedSubtree(
+                                          key: ValueKey(_historyOffset),
+                                          child: LineChart(
+                                            LineChartData(
+                                              gridData: const FlGridData(show: false),
                                 titlesData: FlTitlesData(
                                   show: true,
                                   rightTitles: const AxisTitles(
@@ -1226,45 +1256,11 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       },
                                     ),
                                   ),
-                                  leftTitles: AxisTitles(
-                                    sideTitles: SideTitles(
-                                      showTitles: true,
-                                      reservedSize: reservedWidth,
-                                      interval: interval,
-                                      getTitlesWidget: (value, meta) {
-                                        final realValue = value + realMinY;
-                                        final displayValue = realValue.round();
-                                        return Container(
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            '$displayValue $unitLabel',
-                                            style: GoogleFonts.quicksand(
-                                              color: GliftColors.brandStrong,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                            textAlign: TextAlign.left,
-                                          ),
-                                        );
-                                      },
-                                    ),
+                                  leftTitles: const AxisTitles(
+                                    sideTitles: SideTitles(showTitles: false),
                                   ),
                                 ),
-                                borderData: FlBorderData(
-                                  show: true,
-                                  border: Border(
-                                    top: BorderSide(
-                                      color: GliftColors.surfaceSubtle,
-                                      width: 1,
-                                    ),
-                                    bottom: BorderSide(
-                                      color: GliftColors.surfaceSubtle,
-                                      width: 1,
-                                    ),
-                                    left: BorderSide.none,
-                                    right: BorderSide.none,
-                                  ),
-                                ),
+                                borderData: FlBorderData(show: false),
                                 minX: minX,
                                 maxX: maxX,
                                 minY: 0, // Chart starts at 0
@@ -1406,7 +1402,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                             ),
                           ),
                                       ),
-                                    ),
+                                                                        ),
+                                  ),
                           if (_touchedSpot != null &&
                               tooltipLeft != null &&
                               tooltipTop != null)
