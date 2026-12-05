@@ -897,9 +897,6 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
         int xOffset = 0;
         final int maxOffset = (_allHistory.length - _batchSize).clamp(0, _allHistory.length);
         final int clampedOffset = _historyOffset.clamp(0, maxOffset);
-        final bool canGoOlder = clampedOffset < maxOffset;
-        final bool canGoNewer = clampedOffset > 0;
-        final bool showArrows = canGoOlder || canGoNewer;
 
         double realMinY = 0;
         double interval = 25;
@@ -1017,52 +1014,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  if (showArrows) ...[
-                    GestureDetector(
-                      onTap: canGoOlder
-                          ? () {
-                              const step = 1;
-                              final nextOffset = (clampedOffset + step).clamp(0, maxOffset);
-                              setState(() {
-                                _historyOffset = nextOffset;
-                                _touchedSpot = null;
-                                _history = _sliceHistory(_allHistory, nextOffset);
-                              });
-                            }
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(
-                          Icons.chevron_left_rounded,
-                          size: 20,
-                          color: canGoOlder ? GliftColors.brandStrong : GliftColors.borderSoft,
-                        ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: canGoNewer
-                          ? () {
-                              const step = 1;
-                              final nextOffset = (clampedOffset - step).clamp(0, maxOffset);
-                              setState(() {
-                                _historyOffset = nextOffset;
-                                _touchedSpot = null;
-                                _history = _sliceHistory(_allHistory, nextOffset);
-                              });
-                            }
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.all(2),
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 20,
-                          color: canGoNewer ? GliftColors.brandStrong : GliftColors.borderSoft,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
+                  const SizedBox(width: 10),
                   GestureDetector(
                     onTap: () {
                       final isWeight = widget.settings.curveType.startsWith('poids');
@@ -1237,16 +1189,20 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                     duration: _isDragging ? Duration.zero : const Duration(milliseconds: 220),
                                                     curve: Curves.easeOutCubic,
                                                     builder: (context, animatedTranslateX, child) {
-                                                      return Transform.translate(
-                                                        offset: Offset(animatedTranslateX, 0),
-                                                        child: child,
+                                                      return Stack(
+                                                        clipBehavior: Clip.hardEdge,
+                                                        children: [
+                                                          Positioned(
+                                                            left: animatedTranslateX,
+                                                            top: 0,
+                                                            width: fullChartWidth,
+                                                            height: constraints.maxHeight,
+                                                            child: child!,
+                                                          ),
+                                                        ],
                                                       );
                                                     },
-                                                    child: OverflowBox(
-                                                      alignment: Alignment.topLeft,
-                                                      minWidth: fullChartWidth,
-                                                      maxWidth: fullChartWidth,
-                                                      child: Padding(
+                                                    child: Padding(
                                                         padding: const EdgeInsets.symmetric(horizontal: edgePad),
                                                         child: SizedBox(
                                                           width: innerChartWidth,
@@ -1480,9 +1436,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                         ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
               ),
             ),
           ],
