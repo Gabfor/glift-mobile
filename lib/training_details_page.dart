@@ -18,6 +18,7 @@ import 'widgets/unnamed_exercise_warning_modal.dart';
 import 'widgets/all_exercises_masked_modal.dart';
 import 'widgets/glift_loader.dart';
 import 'utils/dialog_utils.dart';
+import 'utils/weight_utils.dart';
 import 'visibility_training_detail_page.dart';
 
 import 'widgets/glift_page_layout.dart';
@@ -1144,6 +1145,7 @@ class _ExerciseCardState extends State<_ExerciseCard>
   // Track active cell for highlighting
   int? _activeRepsIndex;
   int? _activeWeightIndex;
+  String _editingWeightText = '';
   bool _isFirstInput = true;
 
   @override
@@ -1251,6 +1253,11 @@ class _ExerciseCardState extends State<_ExerciseCard>
       } else {
         _activeRepsIndex = null;
         _activeWeightIndex = index;
+        final rawW = index < _weights.length ? _weights[index] : '-';
+        _editingWeightText = WeightUtils.formatWeightForDisplay(
+          rawW,
+          SettingsService.instance.weightUnitNotifier.value,
+        );
       }
       _isFirstInput = true; // Reset flag when activating a cell
     });
@@ -1266,24 +1273,37 @@ class _ExerciseCardState extends State<_ExerciseCard>
 
   void _handleInput(int index, String type, String value) async {
     setState(() {
-      List<String> list = type == 'reps' ? _repetitions : _weights;
-      if (index >= list.length) {
-        list.addAll(List.filled(index - list.length + 1, '-'));
+      if (type == 'reps') {
+        if (index >= _repetitions.length) {
+          _repetitions.addAll(List.filled(index - _repetitions.length + 1, '-'));
+        }
+        String current = _repetitions[index];
+        if (_isFirstInput) {
+          current = '';
+          _isFirstInput = false;
+        } else if (current == '-') {
+          current = '';
+        }
+        if (value == '.' && current.contains('.')) return;
+        _repetitions[index] = current + value;
+      } else {
+        if (index >= _weights.length) {
+          _weights.addAll(List.filled(index - _weights.length + 1, '-'));
+        }
+        String current = _editingWeightText;
+        if (_isFirstInput) {
+          current = '';
+          _isFirstInput = false;
+        } else if (current == '-') {
+          current = '';
+        }
+        if (value == '.' && current.contains('.')) return;
+        _editingWeightText = current + value;
+        _weights[index] = WeightUtils.parseWeightInputToKg(
+          _editingWeightText,
+          SettingsService.instance.weightUnitNotifier.value,
+        );
       }
-      
-      String current = list[index];
-      
-      if (_isFirstInput) {
-        current = ''; // Clear on first input
-        _isFirstInput = false;
-      } else if (current == '-') {
-        current = '';
-      }
-      
-      // Prevent multiple decimals
-      if (value == '.' && current.contains('.')) return;
-      
-      list[index] = current + value;
       
       // Reset smiley
       if (index < _effortStates.length) {
@@ -1300,12 +1320,25 @@ class _ExerciseCardState extends State<_ExerciseCard>
 
   void _handleBackspace(int index, String type) async {
     setState(() {
-      List<String> list = type == 'reps' ? _repetitions : _weights;
-      if (index < list.length) {
-        String current = list[index];
-        if (current != '-' && current.isNotEmpty) {
-          list[index] = current.substring(0, current.length - 1);
-          if (list[index].isEmpty) list[index] = '-';
+      if (type == 'reps') {
+        if (index < _repetitions.length) {
+          String current = _repetitions[index];
+          if (current != '-' && current.isNotEmpty) {
+            _repetitions[index] = current.substring(0, current.length - 1);
+            if (_repetitions[index].isEmpty) _repetitions[index] = '-';
+          }
+        }
+      } else {
+        if (index < _weights.length) {
+          String current = _editingWeightText;
+          if (current != '-' && current.isNotEmpty) {
+            _editingWeightText = current.substring(0, current.length - 1);
+            if (_editingWeightText.isEmpty) _editingWeightText = '-';
+            _weights[index] = WeightUtils.parseWeightInputToKg(
+              _editingWeightText,
+              SettingsService.instance.weightUnitNotifier.value,
+            );
+          }
         }
       }
       
@@ -1692,13 +1725,21 @@ class _ExerciseCardState extends State<_ExerciseCard>
                           width: (!widget.row.locked && _activeWeightIndex == index) ? 2 : 1,
                         ),
                       ),
-                      child: Text(
-                        weight,
-                        style: GoogleFonts.quicksand(
+                      child: ValueListenableBuilder<String>(
+                        valueListenable: SettingsService.instance.weightUnitNotifier,
+                        builder: (context, weightUnit, _) {
+                          final displayWeight = _activeWeightIndex == index
+                              ? _editingWeightText
+                              : WeightUtils.formatWeightForDisplay(weight, weightUnit);
+                          return Text(
+                            displayWeight,
+                            style: GoogleFonts.quicksand(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: textColor,
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),

@@ -910,7 +910,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
             : 'rép';
 
         if (_history.isNotEmpty) {
-          final values = _history.map((e) => (e['value'] as double) * conversion).toList();
+          double convertValue(double v) => isImperial ? (v * conversion).roundToDouble() : v;
+          final values = _history.map((e) => convertValue(e['value'] as double)).toList();
           double minV = values.reduce((a, b) => a < b ? a : b);
           double maxV = values.reduce((a, b) => a > b ? a : b);
 
@@ -1209,7 +1210,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                           height: constraints.maxHeight,
                                                           child: LineChart(
                                       LineChartData(
-                                                  clipData: const FlClipData.none(),
+                                                  clipData: const FlClipData(top: true, bottom: true, left: false, right: false),
                                                   gridData: FlGridData(
                                           show: true,
                                           drawVerticalLine: false,
@@ -1312,7 +1313,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       final int offset = effOffset;
                                       return FlSpot(
                                         e.key.toDouble() + offset,
-                                        ((e.value['value'] as double) * conversion) - realMinY,
+                                        convertValue(e.value['value'] as double) - realMinY,
                                       );
                                     }).toList(),
                                     isCurved: true,
@@ -1461,7 +1462,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       final int offset = _allHistory.length >= _batchSize ? 0 : xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
                                       if (index >= 0 && index < sourceHistory.length) {
-                                        return '${_formatWeight((sourceHistory[index]['value'] as double) * conversion)} $unitLabel';
+                                        return '${_formatWeight(convertValue(sourceHistory[index]['value'] as double))} $unitLabel';
                                       }
                                       return '';
                                     }(),
