@@ -681,6 +681,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
   int _historyOffset = 0;
+  bool _isDragging = false;
+  double _dragDeltaPx = 0.0;
 
   static const int _batchSize = 7;
 
@@ -724,6 +726,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
     if (widget.exercise != oldWidget.exercise ||
         widget.userId != oldWidget.userId) {
       _historyOffset = 0;
+      _isDragging = false;
+      _dragDeltaPx = 0.0;
       _touchedSpot = null;
       _loadHistory();
     }
@@ -1109,7 +1113,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                 final yPercent = spot.y / chartMaxY;
 
                                 // spotPxX starts after reservedWidth
-                                final spotPxX = reservedWidth + xPercent * chartWidth;
+                                const double edgePad = 14.0;
+                                final spotPxX = reservedWidth + edgePad + xPercent * (chartWidth - edgePad * 2).clamp(1.0, double.infinity);
                                 final spotPxY = chartHeight * (1 - yPercent);
 
                                 tooltipLeft = spotPxX;
@@ -1157,47 +1162,96 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                         ),
                                         Positioned.fill(
                                           left: reservedWidth,
-                                          child: ClipRect(
-                                            child: Builder(
-                                              builder: (context) {
-                                                final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(1.0, double.infinity);
-                                                final bool useFullTimeline = _allHistory.length >= _batchSize;
-                                                final double slotWidth = plotWidth / (_batchSize - 1);
-                                                final int targetStartIndex = useFullTimeline
-                                                    ? (_allHistory.length - _batchSize - clampedOffset)
-                                                    : 0;
-                                                final double targetTranslateX = useFullTimeline ? -(targetStartIndex * slotWidth) : 0.0;
-                                                final List<Map<String, dynamic>> sourceHistory = useFullTimeline ? _allHistory : _history;
-                                                final int effOffset = useFullTimeline ? 0 : xOffset;
-                                                final double effMinX = 0.0;
-                                                final double effMaxX = useFullTimeline
-                                                    ? (sourceHistory.length - 1).toDouble()
-                                                    : maxX;
-                                                final double fullChartWidth = useFullTimeline
-                                                    ? (sourceHistory.length - 1) * slotWidth
-                                                    : plotWidth;
+                                          child: Builder(
+                                            builder: (context) {
+                                              const double edgePad = 14.0;
+                                              final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(1.0, double.infinity);
+                                              final double innerPlotWidth = (plotWidth - edgePad * 2).clamp(1.0, double.infinity);
+                                              final bool useFullTimeline = _allHistory.length >= _batchSize;
+                                              final double slotWidth = innerPlotWidth / (_batchSize - 1);
+                                              final int targetStartIndex = useFullTimeline
+                                                  ? (_allHistory.length - _batchSize - clampedOffset)
+                                                  : 0;
+                                              final double baseTranslateX = useFullTimeline ? -(targetStartIndex * slotWidth) : 0.0;
+                                              final double minTranslateX = useFullTimeline ? -((_allHistory.length - _batchSize) * slotWidth) : 0.0;
+                                              final double targetTranslateX = useFullTimeline
+                                                  ? (baseTranslateX + (_isDragging ? _dragDeltaPx : 0.0)).clamp(minTranslateX, 0.0)
+                                                  : 0.0;
+                                              final List<Map<String, dynamic>> sourceHistory = useFullTimeline ? _allHistory : _history;
+                                              final int effOffset = useFullTimeline ? 0 : xOffset;
+                                              final double effMinX = 0.0;
+                                              final double effMaxX = useFullTimeline
+                                                  ? (sourceHistory.length - 1).toDouble()
+                                                  : maxX;
+                                              final double innerChartWidth = useFullTimeline
+                                                  ? (sourceHistory.length - 1) * slotWidth
+                                                  : innerPlotWidth;
+                                              final double fullChartWidth = innerChartWidth + edgePad * 2;
 
-                                                return TweenAnimationBuilder<double>(
-                                                  tween: Tween<double>(
-                                                    begin: targetTranslateX,
-                                                    end: targetTranslateX,
-                                                  ),
-                                                  duration: const Duration(milliseconds: 220),
-                                                  curve: Curves.easeOutCubic,
-                                                  builder: (context, animatedTranslateX, child) {
-                                                    return Transform.translate(
-                                                      offset: Offset(animatedTranslateX, 0),
-                                                      child: child,
-                                                    );
-                                                  },
-                                                  child: OverflowBox(
-                                                    alignment: Alignment.topLeft,
-                                                    minWidth: fullChartWidth,
-                                                    maxWidth: fullChartWidth,
-                                                    child: SizedBox(
-                                                      width: fullChartWidth,
-                                                      height: constraints.maxHeight,
-                                                      child: LineChart(
+                                              return GestureDetector(
+                                                behavior: HitTestBehavior.translucent,
+                                                onHorizontalDragStart: useFullTimeline
+                                                    ? (_) {
+                                                        _clearTooltip();
+                                                        setState(() {
+                                                          _isDragging = true;
+                                                          _dragDeltaPx = 0.0;
+                                                        });
+                                                      }
+                                                    : null,
+                                                onHorizontalDragUpdate: useFullTimeline
+                                                    ? (details) {
+                                                        setState(() {
+                                                          _dragDeltaPx += details.delta.dx;
+                                                        });
+                                                      }
+                                                    : null,
+                                                onHorizontalDragEnd: useFullTimeline
+                                                    ? (details) {
+                                                        final double velocity = details.primaryVelocity ?? 0.0;
+                                                        final double projectedDeltaPx = _dragDeltaPx + velocity * 0.12;
+                                                        final int deltaSessions = (projectedDeltaPx / slotWidth).round();
+                                                        final int nextOffset = (clampedOffset + deltaSessions).clamp(0, maxOffset);
+                                                        setState(() {
+                                                          _isDragging = false;
+                                                          _dragDeltaPx = 0.0;
+                                                          _historyOffset = nextOffset;
+                                                          _history = _sliceHistory(_allHistory, nextOffset);
+                                                        });
+                                                      }
+                                                    : null,
+                                                onHorizontalDragCancel: useFullTimeline
+                                                    ? () {
+                                                        setState(() {
+                                                          _isDragging = false;
+                                                          _dragDeltaPx = 0.0;
+                                                        });
+                                                      }
+                                                    : null,
+                                                child: ClipRect(
+                                                  child: TweenAnimationBuilder<double>(
+                                                    tween: Tween<double>(
+                                                      begin: targetTranslateX,
+                                                      end: targetTranslateX,
+                                                    ),
+                                                    duration: _isDragging ? Duration.zero : const Duration(milliseconds: 220),
+                                                    curve: Curves.easeOutCubic,
+                                                    builder: (context, animatedTranslateX, child) {
+                                                      return Transform.translate(
+                                                        offset: Offset(animatedTranslateX, 0),
+                                                        child: child,
+                                                      );
+                                                    },
+                                                    child: OverflowBox(
+                                                      alignment: Alignment.topLeft,
+                                                      minWidth: fullChartWidth,
+                                                      maxWidth: fullChartWidth,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.symmetric(horizontal: edgePad),
+                                                        child: SizedBox(
+                                                          width: innerChartWidth,
+                                                          height: constraints.maxHeight,
+                                                          child: LineChart(
                                       LineChartData(
                                                   clipData: const FlClipData.none(),
                                                   gridData: FlGridData(
@@ -1424,12 +1478,14 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                             ),
                           ),
                         ),
-                      );
-                      },
-                        ),
                       ),
                     ),
-                  ],
+                  ),
+                );
+              },
+              ),
+            ),
+          ],
                                     ),
                                   ),
                           if (_touchedSpot != null &&
