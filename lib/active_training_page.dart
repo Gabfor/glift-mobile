@@ -76,6 +76,30 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
   
   // Single active focus manager
   final ValueNotifier<String?> _activeFocusId = ValueNotifier(null);
+  final Map<String, GlobalKey> _exerciseItemKeys = {};
+
+  void _scrollToRow(String rowId) {
+    if (!mounted) return;
+    final key = _exerciseItemKeys[rowId];
+    final ctx = key?.currentContext;
+    if (ctx != null && ctx.mounted) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        alignment: 0.05,
+      );
+    } else {
+      final controller = PrimaryScrollController.maybeOf(context);
+      if (controller != null && controller.hasClients) {
+        controller.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
 
   DateTime? _startTime;
   late Training _currentTraining;
@@ -902,12 +926,19 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
       } else {
         _completedRows.add(row.id);
         _ignoredRows.remove(row.id);
-        _closeInlineTimer();
         final item = _rows!.removeAt(index);
         _rows!.add(item);
         
         // Evaluate the goal after marking as completed
         _evaluateGoalForCompletedRow(row.id);
+
+        final nextActive = _rows!.cast<TrainingRow?>().firstWhere(
+              (element) => element != null && !_isRowProcessed(element.id),
+              orElse: () => null,
+            );
+        if (nextActive != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRow(nextActive.id));
+        }
       }
     });
   }
@@ -949,7 +980,6 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
         if (isCompleting) {
           _completedRows.add(row.id);
           _ignoredRows.remove(row.id);
-          _closeInlineTimer();
         } else {
           _completedRows.remove(row.id);
         }
@@ -959,6 +989,13 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
 
       if (isCompleting) {
         _rows!.addAll(block);
+        final nextActive = _rows!.cast<TrainingRow?>().firstWhere(
+              (element) => element != null && !_isRowProcessed(element.id),
+              orElse: () => null,
+            );
+        if (nextActive != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRow(nextActive.id));
+        }
       } else {
         final firstProcessedIndex =
             _rows!.indexWhere((element) => _isRowProcessed(element.id));
@@ -1291,7 +1328,9 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
                 (isActiveSubset && group.any((r) => lastActiveRowIds.contains(r.id)));
             final isLocked = hasLocked;
 
-            items.add(SupersetGroupCard(
+            items.add(KeyedSubtree(
+              key: _exerciseItemKeys.putIfAbsent(group.first.id, () => GlobalKey()),
+              child: SupersetGroupCard(
               isCompleted: isCompleted,
               isIgnored: isIgnored,
               isLast: isLast,
@@ -1338,14 +1377,16 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
                   activeFocusId: _activeFocusId,
                 );
               }).toList(),
-            ));
+            )));
             i = j;
             continue;
           }
         }
 
         {
-          items.add(_ActiveExerciseCard(
+          items.add(KeyedSubtree(
+            key: _exerciseItemKeys.putIfAbsent(row.id, () => GlobalKey()),
+            child: _ActiveExerciseCard(
             key: ValueKey(row.id),
             index: rowIndex,
             row: row,
@@ -1379,7 +1420,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
             showEffort: _showEffort,
             showMaterial: _showMaterial,
             activeFocusId: _activeFocusId,
-          ));
+          )));
           i++;
         }
       }

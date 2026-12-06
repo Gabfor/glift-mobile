@@ -1221,7 +1221,22 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                         ),
                                         Positioned.fill(
                                           left: reservedWidth,
-                                          child: Builder(
+                                          child: Stack(
+                                            children: [
+                                              ...List.generate(desiredGridLines, (i) {
+                                                final double plotHeight = constraints.maxHeight - 41;
+                                                final double yPos = (i / (desiredGridLines - 1)) * plotHeight;
+                                                return Positioned(
+                                                  left: 0,
+                                                  right: 0,
+                                                  top: i == desiredGridLines - 1 ? yPos - 1 : yPos,
+                                                  child: Container(
+                                                    height: 1,
+                                                    color: GliftColors.surfaceSubtle,
+                                                  ),
+                                                );
+                                              }),
+                                              Builder(
                                             builder: (context) {
                                               const double edgePad = 14.0;
                                               final double plotWidth = (constraints.maxWidth - reservedWidth).clamp(1.0, double.infinity);
@@ -1326,21 +1341,10 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                           height: constraints.maxHeight,
                                                           child: LineChart(
                                       LineChartData(
-                                                  clipData: FlClipData(top: true, bottom: realMinY > 0, left: false, right: false),
-                                                  gridData: FlGridData(
-                                          show: true,
-                                          drawVerticalLine: false,
-                                          horizontalInterval: interval,
-                                          getDrawingHorizontalLine: (value) {
-                                            return FlLine(
-                                              color: GliftColors.surfaceSubtle,
-                                              strokeWidth: 1,
-                                            );
-                                          },
-                                          checkToShowHorizontalLine: (value) {
-                                            return true;
-                                          },
-                                        ),
+                                                  clipData: realMinY > 0
+                                                      ? const FlClipData(top: true, bottom: true, left: false, right: false)
+                                                      : const FlClipData.none(),
+                                                  gridData: const FlGridData(show: false),
                                 titlesData: FlTitlesData(
                                   show: true,
                                   rightTitles: const AxisTitles(
@@ -1395,21 +1399,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                     sideTitles: SideTitles(showTitles: false),
                                   ),
                                 ),
-                                borderData: FlBorderData(
-                                  show: true,
-                                  border: Border(
-                                    top: BorderSide(
-                                      color: GliftColors.surfaceSubtle,
-                                      width: 1,
-                                    ),
-                                    bottom: BorderSide(
-                                      color: GliftColors.surfaceSubtle,
-                                      width: 1,
-                                    ),
-                                    left: BorderSide.none,
-                                    right: BorderSide.none,
-                                  ),
-                                ),
+                                borderData: FlBorderData(show: false),
                                 minX: effMinX,
                                 maxX: effMaxX,
                                 minY: 0, // Chart starts at 0
@@ -1556,8 +1546,10 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                   );
                 },
               ),
-            ),
-          ],
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                           if (_touchedSpot != null &&
