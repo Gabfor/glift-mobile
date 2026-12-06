@@ -181,6 +181,36 @@ class DashboardRepository {
   }
 
 
+  Future<String> getDefaultCurveType(String userId) async {
+    try {
+      final response = await _supabase
+          .from('preferences')
+          .select('curve')
+          .eq('id', userId)
+          .maybeSingle();
+
+      switch (response?['curve']) {
+        case 'average_weight':
+          return 'poids-moyen';
+        case 'maximum_weight':
+          return 'poids-maximum';
+        case 'total_weight':
+          return 'poids-total';
+        case 'average_rep':
+          return 'repetition-moyenne';
+        case 'maximum_rep':
+          return 'repetition-maximum';
+        case 'total_rep':
+          return 'repetitions-totales';
+        default:
+          return 'poids-maximum';
+      }
+    } catch (e) {
+      debugPrint('Error fetching default curve: $e');
+      return 'poids-maximum';
+    }
+  }
+
   Future<DashboardPreferences> getDashboardPreferences(String userId) async {
     try {
       final response = await _supabase

@@ -51,9 +51,13 @@ class DashboardPreferences {
   ExerciseDisplaySetting getSettingsFor(
     String exerciseId, {
     String defaultSessionCount = '10',
+    String defaultCurveType = 'poids-maximum',
   }) {
     return exerciseSettings[exerciseId] ??
-        ExerciseDisplaySetting.defaultValue(sessionCount: defaultSessionCount);
+        ExerciseDisplaySetting.defaultValue(
+          sessionCount: defaultSessionCount,
+          curveType: defaultCurveType,
+        );
   }
 
   DashboardPreferences copyWith({
@@ -112,11 +116,14 @@ class ExerciseDisplaySetting {
     return '10';
   }
 
-  factory ExerciseDisplaySetting.defaultValue({String sessionCount = '10'}) {
+  factory ExerciseDisplaySetting.defaultValue({
+    String sessionCount = '10',
+    String curveType = 'poids-maximum',
+  }) {
     return ExerciseDisplaySetting(
-      curveType: 'poids-maximum',
+      curveType: curveType,
       sessionCount: normalizeSessionCount(sessionCount),
-      recordCurveType: 'poids-maximum',
+      recordCurveType: curveType,
     );
   }
 

@@ -22,6 +22,7 @@ import 'widgets/empty_programs_widget.dart';
 import 'models/dashboard_preferences.dart';
 import 'visibility_programs_page.dart';
 import 'package:glift_mobile/theme/glift_colors.dart';
+import 'package:glift_mobile/theme/glift_theme.dart';
 
 class DashboardPage extends StatefulWidget {
 
@@ -61,6 +62,7 @@ class DashboardPageState extends State<DashboardPage> {
   String? _selectedProgramId;
   
   DashboardPreferences _preferences = DashboardPreferences(); // Initialize with defaults
+  String _defaultCurveType = 'poids-maximum';
 
   List<Map<String, dynamic>> _trainings = [];
   int _selectedTrainingIndex = 0;
@@ -146,7 +148,7 @@ class DashboardPageState extends State<DashboardPage> {
       
       // Fetch preferences in parallel or after programs
       // Fetch preferences in parallel or after programs
-      _preferences = await _repository.getDashboardPreferences(userId);
+      final prefsResults = await Future.wait([_repository.getDashboardPreferences(userId), _repository.getDefaultCurveType(userId)]); _preferences = prefsResults[0] as DashboardPreferences; _defaultCurveType = prefsResults[1] as String;
       if (!mounted) return;
 
       final selectedProgramIndex =
@@ -549,11 +551,11 @@ class DashboardPageState extends State<DashboardPage> {
 
                     return RepaintBoundary(
                       child: _ExerciseChartCard(
-                        key: ValueKey('${exercise.id}_${_preferences.getSettingsFor(exercise.id).curveType}'),
+                        key: ValueKey('${exercise.id}_${_preferences.getSettingsFor(exercise.id, defaultCurveType: _defaultCurveType).curveType}'),
                         exercise: exercise,
                         repository: _repository,
                         userId: widget.supabase.auth.currentUser!.id,
-                        settings: _preferences.getSettingsFor(exercise.id),
+                        settings: _preferences.getSettingsFor(exercise.id, defaultCurveType: _defaultCurveType),
                         onSettingsChanged: (newSetting) => _onExerciseSettingsChanged(exercise.id, newSetting),
                         activeTooltipExerciseId: _activeTooltipExerciseId,
                       ),
@@ -753,6 +755,122 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
     setState(() {
       _touchedSpot = spot;
     });
+  }
+
+  void _showCurveTypeModal() {
+    HapticFeedback.lightImpact();
+    const curveOptions = [
+      {'value': 'poids-moyen', 'label': 'Poids moyen'},
+      {'value': 'poids-maximum', 'label': 'Poids maximum'},
+      {'value': 'poids-total', 'label': 'Poids total'},
+      {'value': 'repetition-moyenne', 'label': 'Répétition moyenne'},
+      {'value': 'repetition-maximum', 'label': 'Répétition maximum'},
+      {'value': 'repetitions-totales', 'label': 'Répétitions totales'},
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: GliftTheme.barrierColor,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final bottomPadding = MediaQuery.of(sheetContext).padding.bottom;
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, bottomPadding + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: GliftColors.brandStrong,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'TYPE DE COURBE',
+                style: GoogleFonts.quicksand(
+                  color: GliftColors.greyMedium,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: GliftColors.borderSoft),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: curveOptions.map((option) {
+                    final isSelected = widget.settings.curveType == option['value'];
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Navigator.of(sheetContext).pop();
+                        if (!isSelected) {
+                          widget.onSettingsChanged(
+                            widget.settings.copyWith(curveType: option['value']),
+                          );
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                option['label']!,
+                                style: GoogleFonts.quicksand(
+                                  color: GliftColors.brandStrong,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: isSelected ? const Color(0xFF00D591) : Colors.white,
+                                border: isSelected
+                                    ? null
+                                    : Border.all(color: GliftColors.borderSoft, width: 1.5),
+                              ),
+                              child: isSelected
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 16,
+                                      color: Colors.white,
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   void _clearTooltip() {
@@ -1017,14 +1135,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                   ),
                   const SizedBox(width: 10),
                   GestureDetector(
-                    onTap: () {
-                      final isWeight = widget.settings.curveType.startsWith('poids');
-                      widget.onSettingsChanged(
-                        widget.settings.copyWith(
-                          curveType: isWeight ? 'repetition-maximum' : 'poids-maximum',
-                        ),
-                      );
-                    },
+                    onTap: _showCurveTypeModal,
                     child: SvgPicture.asset(
                       widget.settings.curveType.startsWith('poids')
                           ? 'assets/icons/Poids.svg'
@@ -1313,7 +1424,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       final int offset = effOffset;
                                       return FlSpot(
                                         e.key.toDouble() + offset,
-                                        convertValue(e.value['value'] as double) - realMinY,
+                                        ((e.value['value'] as double) * conversion) - realMinY,
                                       );
                                     }).toList(),
                                     isCurved: true,
@@ -1462,7 +1573,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                       final int offset = _allHistory.length >= _batchSize ? 0 : xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
                                       if (index >= 0 && index < sourceHistory.length) {
-                                        return '${_formatWeight(convertValue(sourceHistory[index]['value'] as double))} $unitLabel';
+                                        return '${_formatWeight((sourceHistory[index]['value'] as double) * conversion)} $unitLabel';
                                       }
                                       return '';
                                     }(),
