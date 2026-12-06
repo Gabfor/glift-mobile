@@ -685,6 +685,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   int _historyOffset = 0;
   bool _isDragging = false;
   double _dragDeltaPx = 0.0;
+  int? _lastHapticStep;
 
   static const int _batchSize = 7;
 
@@ -841,23 +842,17 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                 ),
                               ),
                             ),
-                            Container(
+                            SvgPicture.asset(
+                              isSelected
+                                  ? 'assets/icons/Suivi_vert.svg'
+                                  : 'assets/icons/Suivi_gris.svg',
+                              colorMapper: GliftColors.svgColorMapperFor(
+                                isSelected
+                                    ? 'assets/icons/Suivi_vert.svg'
+                                    : 'assets/icons/Suivi_gris.svg',
+                              ),
                               width: 24,
                               height: 24,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: isSelected ? const Color(0xFF00D591) : Colors.white,
-                                border: isSelected
-                                    ? null
-                                    : Border.all(color: GliftColors.borderSoft, width: 1.5),
-                              ),
-                              child: isSelected
-                                  ? const Icon(
-                                      Icons.check_rounded,
-                                      size: 16,
-                                      color: Colors.white,
-                                    )
-                                  : null,
                             ),
                           ],
                         ),
@@ -1257,6 +1252,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                 onHorizontalDragStart: useFullTimeline
                                                     ? (_) {
                                                         _clearTooltip();
+                                                        _lastHapticStep = (baseTranslateX / slotWidth).round();
                                                         setState(() {
                                                           _isDragging = true;
                                                           _dragDeltaPx = 0.0;
@@ -1265,8 +1261,15 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                     : null,
                                                 onHorizontalDragUpdate: useFullTimeline
                                                     ? (details) {
+                                                        final double nextDelta = _dragDeltaPx + details.delta.dx;
+                                                        final double nextTranslateX = (baseTranslateX + nextDelta).clamp(minTranslateX, 0.0);
+                                                        final int currentStep = (nextTranslateX / slotWidth).round();
+                                                        if (_lastHapticStep != null && currentStep != _lastHapticStep) {
+                                                          _lastHapticStep = currentStep;
+                                                          HapticFeedback.selectionClick();
+                                                        }
                                                         setState(() {
-                                                          _dragDeltaPx += details.delta.dx;
+                                                          _dragDeltaPx = nextDelta;
                                                         });
                                                       }
                                                     : null,
@@ -1276,6 +1279,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                         final double projectedDeltaPx = _dragDeltaPx + velocity * 0.12;
                                                         final int deltaSessions = (projectedDeltaPx / slotWidth).round();
                                                         final int nextOffset = (clampedOffset + deltaSessions).clamp(0, maxOffset);
+                                                        _lastHapticStep = null;
                                                         setState(() {
                                                           _isDragging = false;
                                                           _dragDeltaPx = 0.0;
@@ -1286,6 +1290,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                     : null,
                                                 onHorizontalDragCancel: useFullTimeline
                                                     ? () {
+                                                        _lastHapticStep = null;
                                                         setState(() {
                                                           _isDragging = false;
                                                           _dragDeltaPx = 0.0;
@@ -1321,7 +1326,7 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                                           height: constraints.maxHeight,
                                                           child: LineChart(
                                       LineChartData(
-                                                  clipData: const FlClipData(top: true, bottom: true, left: false, right: false),
+                                                  clipData: FlClipData(top: true, bottom: realMinY > 0, left: false, right: false),
                                                   gridData: FlGridData(
                                           show: true,
                                           drawVerticalLine: false,
@@ -1566,17 +1571,24 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                                 child: GestureDetector(
                                   behavior: HitTestBehavior.opaque,
                                   onTapDown: (_) => _clearTooltip(),
-                                  child: _TooltipWithArrow(
-                                    backgroundColor: GliftColors.navyDeep,
-                                    label: () {
+                                  child: Builder(
+                                    builder: (context) {
                                       final List<Map<String, dynamic>> sourceHistory = _allHistory.length >= _batchSize ? _allHistory : _history;
                                       final int offset = _allHistory.length >= _batchSize ? 0 : xOffset;
                                       final index = (_touchedSpot!.x - offset).round();
-                                      if (index >= 0 && index < sourceHistory.length) {
-                                        return '${_formatWeight((sourceHistory[index]['value'] as double) * conversion)} $unitLabel';
-                                      }
-                                      return '';
-                                    }(),
+                                      final bool hasPoint = index >= 0 && index < sourceHistory.length;
+                                      final String valueLabel = hasPoint
+                                          ? '${_formatWeight((sourceHistory[index]['value'] as double) * conversion)} $unitLabel'
+                                          : '';
+                                      final String dateLabel = hasPoint
+                                          ? DateFormat('dd/MM/yyyy').format(sourceHistory[index]['date'] as DateTime)
+                                          : '';
+                                      return _TooltipWithArrow(
+                                        backgroundColor: GliftColors.navyDeep,
+                                        dateLabel: dateLabel,
+                                        label: valueLabel,
+                                      );
+                                    },
                                   ),
                                 ),
                               ),
@@ -1611,9 +1623,14 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
 
 class _TooltipWithArrow extends StatelessWidget {
   final Color backgroundColor;
+  final String? dateLabel;
   final String label;
 
-  const _TooltipWithArrow({required this.backgroundColor, required this.label});
+  const _TooltipWithArrow({
+    required this.backgroundColor,
+    this.dateLabel,
+    required this.label,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1626,14 +1643,33 @@ class _TooltipWithArrow extends StatelessWidget {
             color: backgroundColor,
             borderRadius: BorderRadius.circular(6),
           ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: GoogleFonts.quicksand(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dateLabel != null && dateLabel!.isNotEmpty) ...[
+                Text(
+                  dateLabel!,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.quicksand(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w500,
+                    height: 1.0,
+                  ),
+                ),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.quicksand(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  height: 1.0,
+                ),
+              ),
+            ],
           ),
         ),
         CustomPaint(
