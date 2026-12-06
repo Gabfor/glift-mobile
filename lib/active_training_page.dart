@@ -77,6 +77,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
   // Single active focus manager
   final ValueNotifier<String?> _activeFocusId = ValueNotifier(null);
   final Map<String, GlobalKey> _exerciseItemKeys = {};
+  final Map<String, int> _initialOrderMap = {};
 
   void _scrollToRow(String rowId) {
     if (!mounted) return;
@@ -164,6 +165,9 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
       if (mounted) {
         setState(() {
           _rows = rows.where((row) => !row.isHidden && !row.locked).toList();
+          _initialOrderMap
+            ..clear()
+            ..addEntries(_rows!.asMap().entries.map((e) => MapEntry(e.value.id, e.key)));
           _exerciseSettings = settings;
           // Set start time when data is loaded, time spent loading
           _isLoading = false;
@@ -905,6 +909,22 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
     }
   }
 
+  void _insertAtOriginalPosition(List<TrainingRow> itemsToInsert) {
+    if (_rows == null || itemsToInsert.isEmpty) return;
+    final targetOrder = _initialOrderMap[itemsToInsert.first.id];
+    int insertIndex = _rows!.indexWhere((element) {
+      if (_isRowProcessed(element.id)) return true;
+      if (targetOrder == null) return false;
+      final elOrder = _initialOrderMap[element.id];
+      return elOrder != null && elOrder > targetOrder;
+    });
+    if (insertIndex == -1) {
+      insertIndex = _rows!.length;
+    }
+    _rows!.insertAll(insertIndex, itemsToInsert);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRow(itemsToInsert.first.id));
+  }
+
   Future<void> _completeRow(int index) async {
     if (_rows == null) return;
 
@@ -915,14 +935,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
         _completedRows.remove(row.id);
         _achievedGoals.remove(row.id);
         final item = _rows!.removeAt(index);
-        final firstProcessedIndex =
-            _rows!.indexWhere((element) => _isRowProcessed(element.id));
-
-        if (firstProcessedIndex == -1) {
-          _rows!.insert(0, item);
-        } else {
-          _rows!.insert(firstProcessedIndex, item);
-        }
+        _insertAtOriginalPosition([item]);
       } else {
         _completedRows.add(row.id);
         _ignoredRows.remove(row.id);
@@ -952,14 +965,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
       if (_isRowIgnored(row.id)) {
         _ignoredRows.remove(row.id);
         final item = _rows!.removeAt(index);
-        final firstProcessedIndex =
-            _rows!.indexWhere((element) => _isRowProcessed(element.id));
-
-        if (firstProcessedIndex == -1) {
-          _rows!.insert(0, item);
-        } else {
-          _rows!.insert(firstProcessedIndex, item);
-        }
+        _insertAtOriginalPosition([item]);
       } else {
         _ignoredRows.add(row.id);
         _completedRows.remove(row.id);
@@ -997,14 +1003,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
           WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToRow(nextActive.id));
         }
       } else {
-        final firstProcessedIndex =
-            _rows!.indexWhere((element) => _isRowProcessed(element.id));
-
-        if (firstProcessedIndex == -1) {
-          _rows!.insertAll(0, block);
-        } else {
-          _rows!.insertAll(firstProcessedIndex, block);
-        }
+        _insertAtOriginalPosition(block);
       }
     });
   }
@@ -1030,14 +1029,7 @@ class _ActiveTrainingPageState extends State<ActiveTrainingPage>
       if (isIgnoring) {
         _rows!.addAll(block);
       } else {
-        final firstProcessedIndex =
-            _rows!.indexWhere((element) => _isRowProcessed(element.id));
-
-        if (firstProcessedIndex == -1) {
-          _rows!.insertAll(0, block);
-        } else {
-          _rows!.insertAll(firstProcessedIndex, block);
-        }
+        _insertAtOriginalPosition(block);
       }
     });
   }

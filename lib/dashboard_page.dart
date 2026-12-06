@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -132,18 +133,29 @@ class DashboardPageState extends State<DashboardPage> {
         return;
       }
 
+      final prefs = await SharedPreferences.getInstance();
+      final savedProgramId = prefs.getString('dashboard_last_program_id_$userId');
+
       setState(() {
         _programs = programs;
-        // Use provided programId if valid, otherwise default to first
+        // Priority: explicit programId -> current selection -> saved local programId -> first
         if (programId != null && programs.any((p) => p.id == programId)) {
           _selectedProgramId = programId;
-        } else if (_selectedProgramId == null || !programs.any((p) => p.id == _selectedProgramId)) {
+        } else if (_selectedProgramId != null && programs.any((p) => p.id == _selectedProgramId)) {
+          // keep current selection
+        } else if (savedProgramId != null && programs.any((p) => p.id == savedProgramId)) {
+          _selectedProgramId = savedProgramId;
+        } else {
           _selectedProgramId = programs.first.id;
         }
         _programKeys
           ..clear()
           ..addAll(List.generate(programs.length, (_) => GlobalKey()));
       });
+
+      if (_selectedProgramId != null) {
+        await prefs.setString('dashboard_last_program_id_$userId', _selectedProgramId!);
+      }
 
       
       // Fetch preferences in parallel or after programs
@@ -229,8 +241,16 @@ class DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _saveLastProgramId(String programId) async {
+    final userId = widget.supabase.auth.currentUser?.id;
+    if (userId == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dashboard_last_program_id_$userId', programId);
+  }
+
   void _onProgramSelected(String programId) {
     if (_selectedProgramId == programId) return;
+    _saveLastProgramId(programId);
     setState(() {
       _selectedProgramId = programId;
       _isLoading = true;
@@ -254,6 +274,7 @@ class DashboardPageState extends State<DashboardPage> {
 
     final programId = _programs[index].id;
     if (_selectedProgramId == programId) return;
+    _saveLastProgramId(programId);
 
     setState(() {
       _selectedProgramId = programId;
