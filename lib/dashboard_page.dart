@@ -70,6 +70,8 @@ class DashboardPageState extends State<DashboardPage> {
 
   List<TrainingRow> _exercises = [];
   bool _isLoading = true;
+  int _exercisesRequestId = 0;
+  final Map<String, List<TrainingRow>> _exercisesCache = {};
 
   bool _isNavigationVisible = true;
   double _lastScrollOffset = 0;
@@ -241,17 +243,21 @@ class DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> _loadExercises(String trainingId) async {
+    final reqId = ++_exercisesRequestId;
     try {
       final exercises = await _repository.getDashboardExercises(trainingId);
-      if (!mounted) return;
+      if (!mounted || reqId != _exercisesRequestId) return;
 
+      _exercisesCache[trainingId] = exercises;
       setState(() {
         _exercises = exercises;
         _isLoading = false;
       });
     } catch (e) {
       debugPrint('Error loading exercises: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && reqId == _exercisesRequestId) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -338,11 +344,17 @@ class DashboardPageState extends State<DashboardPage> {
     final normalizedIndex =
         newIndex < 0 ? newIndex + _trainings.length : newIndex;
 
+    final selectedTrainingId = _trainings[normalizedIndex]['id'] as String;
+    final cachedExercises = _exercisesCache[selectedTrainingId];
     setState(() {
       _selectedTrainingIndex = normalizedIndex;
-      _isLoading = true;
+      if (cachedExercises != null) {
+        _exercises = cachedExercises;
+        _isLoading = false;
+      } else {
+        _isLoading = true;
+      }
     });
-        final selectedTrainingId = _trainings[normalizedIndex]['id'] as String;
     if (_selectedProgramId != null) {
       _saveLastTrainingId(_selectedProgramId!, selectedTrainingId);
     }
@@ -726,6 +738,7 @@ class _ExerciseChartCard extends StatefulWidget {
 }
 
 class _ExerciseChartCardState extends State<_ExerciseChartCard> {
+  static final Map<String, List<Map<String, dynamic>>> _historyCache = {};
   List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
   int _historyOffset = 0;
@@ -762,6 +775,13 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   void initState() {
     super.initState();
     widget.activeTooltipExerciseId.addListener(_handleActiveTooltipChanged);
+    final cacheKey = '${widget.exercise.id}_${widget.settings.curveType}';
+    final cached = _historyCache[cacheKey];
+    if (cached != null) {
+      _allHistory = cached;
+      _history = _sliceHistory(cached, _historyOffset);
+      _isLoading = false;
+    }
     _loadHistory();
   }
 
@@ -1029,6 +1049,8 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
 
       final chartHistory = _sliceHistory(allProcessedHistory, _historyOffset);
 
+      final cacheKey = '${widget.exercise.id}_${widget.settings.curveType}';
+      _historyCache[cacheKey] = allProcessedHistory;
       if (mounted) {
         setState(() {
           _allHistory = allProcessedHistory;
