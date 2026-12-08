@@ -248,6 +248,32 @@ class DashboardPageState extends State<DashboardPage> {
       final exercises = await _repository.getDashboardExercises(trainingId);
       if (!mounted || reqId != _exercisesRequestId) return;
 
+      final userId = widget.supabase.auth.currentUser?.id;
+      if (userId != null && exercises.isNotEmpty) {
+        await Future.wait(
+          exercises.map((exercise) async {
+            final curveType = _preferences
+                .getSettingsFor(exercise.id, defaultCurveType: _defaultCurveType)
+                .curveType;
+            final cacheKey = '${exercise.id}_$curveType';
+            if (_ExerciseChartCardState._historyCache.containsKey(cacheKey)) {
+              return;
+            }
+            try {
+              final rawHistory =
+                  _ExerciseChartCardState._rawHistoryCache[exercise.id] ??
+                      await _repository.getExerciseHistory(exercise.id, userId);
+              _ExerciseChartCardState._rawHistoryCache[exercise.id] = rawHistory;
+              _ExerciseChartCardState._historyCache[cacheKey] =
+                  _processExerciseHistory(rawHistory, curveType);
+            } catch (e) {
+              debugPrint('Error preloading history for ${exercise.id}: $e');
+            }
+          }),
+        );
+        if (!mounted || reqId != _exercisesRequestId) return;
+      }
+
       _exercisesCache[trainingId] = exercises;
       setState(() {
         _exercises = exercises;
@@ -737,7 +763,106 @@ class _ExerciseChartCard extends StatefulWidget {
   State<_ExerciseChartCard> createState() => _ExerciseChartCardState();
 }
 
+List<Map<String, dynamic>> _processExerciseHistory(
+  List<Map<String, dynamic>> history,
+  String curveType,
+) {
+  final processed = history.map((session) {
+    final sets = (session['sets'] as List?) ?? [];
+    double value = 0;
+
+    switch (curveType) {
+      case 'poids-maximum':
+        for (final set in sets) {
+          final weights = (set['weights'] as List?) ?? [];
+          for (final w in weights) {
+            final weight = double.tryParse(w.toString()) ?? 0;
+            if (weight > value) value = weight;
+          }
+        }
+        break;
+
+      case 'poids-moyen':
+        double totalWeight = 0;
+        int count = 0;
+        for (final set in sets) {
+          final weights = (set['weights'] as List?) ?? [];
+          for (final w in weights) {
+            totalWeight += double.tryParse(w.toString()) ?? 0;
+            count++;
+          }
+        }
+        if (count > 0) value = totalWeight / count;
+        break;
+
+      case 'poids-total':
+        for (final set in sets) {
+          final weights = (set['weights'] as List?) ?? [];
+          double setWeightSum = 0;
+          for (final w in weights) {
+            setWeightSum += double.tryParse(w.toString()) ?? 0;
+          }
+          value += setWeightSum;
+        }
+        break;
+
+      case 'repetition-maximum':
+        for (final set in sets) {
+          final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
+          final weights = (set['weights'] as List?) ?? [];
+          final effectiveReps = reps ?? weights.length;
+          if (effectiveReps > value) value = effectiveReps.toDouble();
+        }
+        break;
+
+      case 'repetition-moyenne':
+        double totalReps = 0;
+        int setCount = 0;
+        for (final set in sets) {
+          final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
+          final weights = (set['weights'] as List?) ?? [];
+          final effectiveReps = reps ?? weights.length;
+          if (effectiveReps > 0) {
+            totalReps += effectiveReps;
+            setCount++;
+          }
+        }
+        if (setCount > 0) value = totalReps / setCount;
+        break;
+
+      case 'repetitions-totales':
+        for (final set in sets) {
+          final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
+          final weights = (set['weights'] as List?) ?? [];
+          final effectiveReps = reps ?? weights.length;
+          value += effectiveReps;
+        }
+        break;
+
+      default:
+        for (final set in sets) {
+          final weights = (set['weights'] as List?) ?? [];
+          for (final w in weights) {
+            final weight = double.tryParse(w.toString()) ?? 0;
+            if (weight > value) value = weight;
+          }
+        }
+    }
+
+    return {
+      'date': DateTime.parse(session['session']['performed_at']),
+      'value': value,
+    };
+  }).toList();
+
+  processed.sort(
+    (a, b) => (a['date'] as DateTime).compareTo(b['date'] as DateTime),
+  );
+  return processed;
+}
+
 class _ExerciseChartCardState extends State<_ExerciseChartCard> {
+  static final Map<String, List<Map<String, dynamic>>> _rawHistoryCache = {};
   static final Map<String, List<Map<String, dynamic>>> _historyCache = {};
   List<Map<String, dynamic>> _allHistory = [];
   List<Map<String, dynamic>> _history = [];
@@ -781,6 +906,18 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
       _allHistory = cached;
       _history = _sliceHistory(cached, _historyOffset);
       _isLoading = false;
+    } else {
+      final rawCached = _rawHistoryCache[widget.exercise.id];
+      if (rawCached != null) {
+        final processed = _processExerciseHistory(
+          rawCached,
+          widget.settings.curveType,
+        );
+        _historyCache[cacheKey] = processed;
+        _allHistory = processed;
+        _history = _sliceHistory(processed, _historyOffset);
+        _isLoading = false;
+      }
     }
     _loadHistory();
   }
@@ -992,99 +1129,10 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
         widget.userId,
       );
 
-      // We map the full history first
-      final allProcessedHistory = history.map((session) {
-        final sets = (session['sets'] as List?) ?? [];
-        double value = 0;
-        final curveType = widget.settings.curveType;
-
-        switch (curveType) {
-          case 'poids-maximum':
-            for (final set in sets) {
-              final weights = (set['weights'] as List?) ?? [];
-              for (final w in weights) {
-                final weight = double.tryParse(w.toString()) ?? 0;
-                if (weight > value) value = weight;
-              }
-            }
-            break;
-            
-          case 'poids-moyen':
-            double totalWeight = 0;
-            int count = 0;
-            for (final set in sets) {
-              final weights = (set['weights'] as List?) ?? [];
-              for (final w in weights) {
-                totalWeight += double.tryParse(w.toString()) ?? 0;
-                count++;
-              }
-            }
-            if (count > 0) value = totalWeight / count;
-            break;
-
-          case 'poids-total':
-            for (final set in sets) {
-              final weights = (set['weights'] as List?) ?? [];
-              double setWeightSum = 0;
-              for (final w in weights) {
-                 setWeightSum += double.tryParse(w.toString()) ?? 0;
-              }
-              value += setWeightSum;
-            }
-            break;
-
-          case 'repetition-maximum':
-             for (final set in sets) {
-                final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
-                final weights = (set['weights'] as List?) ?? [];
-                final effectiveReps = reps ?? weights.length;
-                if (effectiveReps > value) value = effectiveReps.toDouble();
-             }
-             break;
-
-          case 'repetition-moyenne':
-             double totalReps = 0;
-             int setCount = 0;
-             for (final set in sets) {
-                final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
-                final weights = (set['weights'] as List?) ?? [];
-                final effectiveReps = reps ?? weights.length;
-                if (effectiveReps > 0) {
-                    totalReps += effectiveReps;
-                    setCount++;
-                }
-             }
-             if (setCount > 0) value = totalReps / setCount;
-             break;
-
-          case 'repetitions-totales':
-             for (final set in sets) {
-                final reps = int.tryParse(set['repetitions']?.toString() ?? '0');
-                final weights = (set['weights'] as List?) ?? [];
-                final effectiveReps = reps ?? weights.length;
-                value += effectiveReps;
-             }
-             break;
-
-          default:
-             for (final set in sets) {
-              final weights = (set['weights'] as List?) ?? [];
-              for (final w in weights) {
-                final weight = double.tryParse(w.toString()) ?? 0;
-                if (weight > value) value = weight;
-              }
-            }
-        }
-
-        return {
-          'date': DateTime.parse(session['session']['performed_at']),
-          'value': value,
-        };
-      }).toList();
-
-      // Sort chronological (oldest to newest)
-      allProcessedHistory.sort(
-        (a, b) => (a['date'] as DateTime).compareTo(b['date'] as DateTime),
+      _rawHistoryCache[widget.exercise.id] = history;
+      final allProcessedHistory = _processExerciseHistory(
+        history,
+        widget.settings.curveType,
       );
 
       final chartHistory = _sliceHistory(allProcessedHistory, _historyOffset);
