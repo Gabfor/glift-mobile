@@ -827,12 +827,36 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
   void _showCurveTypeModal() {
     HapticFeedback.lightImpact();
     const curveOptions = [
-      {'value': 'poids-moyen', 'label': 'Poids moyen'},
-      {'value': 'poids-maximum', 'label': 'Poids maximum'},
-      {'value': 'poids-total', 'label': 'Poids total'},
-      {'value': 'repetition-moyenne', 'label': 'Répétition moyenne'},
-      {'value': 'repetition-maximum', 'label': 'Répétition maximum'},
-      {'value': 'repetitions-totales', 'label': 'Répétitions totales'},
+      {
+        'value': 'poids-moyen',
+        'label': 'Poids moyen',
+        'description': 'Poids moyen soulevé par série lors de la séance.',
+      },
+      {
+        'value': 'poids-maximum',
+        'label': 'Poids maximum',
+        'description': 'Poids le plus élevé atteint sur une série lors de la séance.',
+      },
+      {
+        'value': 'poids-total',
+        'label': 'Poids total',
+        'description': 'Somme de tous les poids soulevés sur l’ensemble des séries de la séance.',
+      },
+      {
+        'value': 'repetition-moyenne',
+        'label': 'Répétition moyenne',
+        'description': 'Nombre moyen de répétitions effectuées par série lors de la séance.',
+      },
+      {
+        'value': 'repetition-maximum',
+        'label': 'Répétition maximum',
+        'description': 'Nombre maximal de répétitions effectuées sur une série lors de la séance.',
+      },
+      {
+        'value': 'repetitions-totales',
+        'label': 'Répétitions totales',
+        'description': 'Nombre total de répétitions effectuées sur l’ensemble de la séance.',
+      },
     ];
 
     showModalBottomSheet<void>(
@@ -895,19 +919,35 @@ class _ExerciseChartCardState extends State<_ExerciseChartCard> {
                         }
                       },
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                         child: Row(
                           children: [
                             Expanded(
-                              child: Text(
-                                option['label']!,
-                                style: GoogleFonts.quicksand(
-                                  color: GliftColors.brandStrong,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    option['label']!,
+                                    style: GoogleFonts.quicksand(
+                                      color: GliftColors.brandStrong,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    option['description']!,
+                                    style: GoogleFonts.quicksand(
+                                      color: GliftColors.textBody,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.3,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                            const SizedBox(width: 12),
                             SvgPicture.asset(
                               isSelected
                                   ? 'assets/icons/Suivi_vert.svg'
