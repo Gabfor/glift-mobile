@@ -102,7 +102,9 @@ class DashboardPageState extends State<DashboardPage> {
   }
 
   Future<void> refreshData({String? programId}) async {
-    setState(() => _isLoading = true);
+    if (_programs.isEmpty && _exercises.isEmpty) {
+      setState(() => _isLoading = true);
+    }
     await _loadData(programId: programId);
   }
 
@@ -208,16 +210,28 @@ class DashboardPageState extends State<DashboardPage> {
         return;
       }
 
+      String? effectiveTrainingId = trainingId;
+      if (effectiveTrainingId == null) {
+        final userId = widget.supabase.auth.currentUser?.id;
+        if (userId != null) {
+          final prefs = await SharedPreferences.getInstance();
+          effectiveTrainingId = prefs.getString('dashboard_last_training_id_${userId}_$programId');
+        }
+      }
+      if (!mounted) return;
+
       setState(() {
         _trainings = trainings;
-        _selectedTrainingIndex = trainingId != null
-            ? trainings.indexWhere((training) => training['id'] == trainingId)
+        _selectedTrainingIndex = effectiveTrainingId != null
+            ? trainings.indexWhere((training) => training['id'] == effectiveTrainingId)
             : 0;
         if (_selectedTrainingIndex < 0 ||
             _selectedTrainingIndex >= trainings.length) {
           _selectedTrainingIndex = 0;
         }
       });
+
+      _saveLastTrainingId(programId, trainings[_selectedTrainingIndex]['id']);
 
       await _loadExercises(trainings[_selectedTrainingIndex]['id']);
     } catch (e) {
@@ -309,6 +323,13 @@ class DashboardPageState extends State<DashboardPage> {
     }
   }
 
+  Future<void> _saveLastTrainingId(String programId, String trainingId) async {
+    final userId = widget.supabase.auth.currentUser?.id;
+    if (userId == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('dashboard_last_training_id_${userId}_$programId', trainingId);
+  }
+
   void _onTrainingChanged(int delta) {
     if (_trainings.isEmpty) return;
 
@@ -321,7 +342,11 @@ class DashboardPageState extends State<DashboardPage> {
       _selectedTrainingIndex = normalizedIndex;
       _isLoading = true;
     });
-    _loadExercises(_trainings[normalizedIndex]['id']);
+        final selectedTrainingId = _trainings[normalizedIndex]['id'] as String;
+    if (_selectedProgramId != null) {
+      _saveLastTrainingId(_selectedProgramId!, selectedTrainingId);
+    }
+    _loadExercises(selectedTrainingId);
   }
 
   Future<void> _onExerciseSettingsChanged(String exerciseId, ExerciseDisplaySetting newSetting) async {
